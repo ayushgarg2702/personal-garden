@@ -1,0 +1,1436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Virtual Glowing Flower Garden - Multi Flower</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/face_mesh.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #050505;
+      color: white;
+      font-family: Arial, Helvetica, sans-serif;
+      overflow: hidden;
+    }
+
+    #cameraVideo {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+      transform: scaleX(-1);
+      filter: grayscale(1) contrast(1.25) brightness(0.52);
+      z-index: 0;
+    }
+
+    .camera-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at center, rgba(255,255,255,0.08), transparent 38%),
+        linear-gradient(120deg, rgba(0,0,0,0.38), rgba(0,0,0,0.16), rgba(0,0,0,0.42));
+    }
+
+    .app {
+      position: relative;
+      z-index: 2;
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 280px 1fr 280px;
+      gap: 16px;
+      padding: 16px;
+    }
+
+    .panel, .stage {
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(0,0,0,0.48);
+      border-radius: 28px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+      backdrop-filter: blur(8px);
+    }
+
+    .panel { padding: 20px; }
+
+    .stage {
+      position: relative;
+      min-height: calc(100vh - 32px);
+      overflow: hidden;
+      background:
+        linear-gradient(rgba(255,255,255,0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.045) 1px, transparent 1px),
+        rgba(0,0,0,0.10);
+      background-size: 44px 44px;
+    }
+
+    h1, h2 { margin: 8px 0 10px; }
+    p { color: rgba(255,255,255,0.76); line-height: 1.5; font-size: 14px; }
+    .label { font-size: 11px; letter-spacing: 0.28em; color: rgba(255,255,255,0.6); text-transform: uppercase; }
+
+    .flower-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+
+    .flower-option {
+      border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(255,255,255,0.07);
+      color: white;
+      border-radius: 18px;
+      padding: 12px;
+      cursor: pointer;
+      min-height: 86px;
+      transition: 0.2s ease;
+    }
+
+    .flower-option.active, .flower-option:hover {
+      border-color: white;
+      background: rgba(255,255,255,0.20);
+    }
+
+    .flower-option.pinned {
+      border-color: #fff;
+      background: rgba(255,255,255,0.34);
+      box-shadow: 0 0 22px rgba(255,255,255,0.72);
+    }
+
+    .flower-option.pinned::after {
+      content: "PINNED";
+      display: block;
+      margin-top: 6px;
+      font-size: 10px;
+      letter-spacing: 0.18em;
+      color: white;
+      opacity: 0.85;
+    }
+
+    .bin {
+      position: absolute;
+      right: 18px;
+      bottom: 18px;
+      z-index: 1001;
+      width: 76px;
+      height: 76px;
+      border-radius: 22px;
+      border: 1px solid rgba(255,255,255,0.28);
+      background: rgba(0,0,0,0.68);
+      display: grid;
+      place-items: center;
+      font-size: 34px;
+      box-shadow: 0 0 18px rgba(255,255,255,0.2);
+      pointer-events: none;
+    }
+
+    .bin.active {
+      background: rgba(255,255,255,0.22);
+      box-shadow: 0 0 28px rgba(255,255,255,0.8);
+      transform: scale(1.05);
+    }
+
+    .emoji {
+      display: block;
+      font-size: 34px;
+      margin-bottom: 6px;
+      filter: drop-shadow(0 0 10px rgba(255,255,255,0.75));
+    }
+
+    .hint, .status, .mode {
+      position: absolute;
+      z-index: 1000;
+      padding: 10px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(0,0,0,0.62);
+      color: rgba(255,255,255,0.84);
+      font-size: 13px;
+      pointer-events: none;
+    }
+
+    .hint { left: 18px; top: 18px; }
+    .status { right: 18px; top: 18px; }
+    .mode { left: 18px; bottom: 18px; }
+
+    #handCursor {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 26px;
+      height: 26px;
+      border: 2px solid white;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 9999;
+      pointer-events: none;
+      box-shadow: 0 0 18px white, inset 0 0 10px rgba(255,255,255,0.45);
+      display: none;
+    }
+
+    #handCursor.pinching {
+      width: 34px;
+      height: 34px;
+      background: rgba(255,255,255,0.22);
+    }
+
+    .flower-option.hand-hover {
+      border-color: white;
+      background: rgba(255,255,255,0.32);
+      box-shadow: 0 0 18px rgba(255,255,255,0.55);
+      transform: scale(1.03);
+    }
+
+    .hover-meter {
+      height: 4px;
+      width: 100%;
+      margin-top: 8px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: rgba(255,255,255,0.18);
+    }
+
+    .hover-meter span {
+      display: block;
+      height: 100%;
+      width: 0%;
+      background: white;
+      transition: width 0.08s linear;
+    }
+
+    .flower {
+      position: absolute;
+      width: 330px;
+      height: 470px;
+      transform: translate(-50%, -50%);
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+      z-index: 20;
+    }
+
+    .flower:active { cursor: grabbing; }
+    .flower.frozen { cursor: default; z-index: 10; }
+
+    .sway { animation: sway 4.8s infinite ease-in-out; }
+
+    @keyframes sway {
+      0%,100% { rotate: -1.4deg; }
+      50% { rotate: 1.4deg; }
+    }
+
+    .stem {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      width: 22px;
+      height: 210px;
+      transform: translateX(-50%);
+      border-radius: 999px;
+      background: linear-gradient(#f7f7f7, #7b7b7b 70%, #3d3d3d);
+      box-shadow: 0 0 12px rgba(255,255,255,0.32);
+      transition: height 0.14s ease;
+    }
+
+    .leaf {
+      position: absolute;
+      bottom: 150px;
+      width: 95px;
+      height: 42px;
+      border-radius: 999px;
+      background:
+        linear-gradient(90deg, transparent, rgba(255,255,255,0.30), rgba(255,255,255,0.08)),
+        radial-gradient(ellipse at center, rgba(255,255,255,0.18), transparent 62%);
+      box-shadow: 0 0 10px rgba(255,255,255,0.18);
+    }
+
+    .leaf.left { right: 50%; transform: rotate(25deg); transform-origin: right center; }
+    .leaf.right { left: 50%; transform: rotate(-25deg) scaleX(-1); transform-origin: left center; }
+
+    .bloom {
+      position: absolute;
+      left: 50%;
+      top: 60px;
+      width: 230px;
+      height: 230px;
+      transform: translateX(-50%) scale(1.2);
+      transition: transform 0.14s ease;
+    }
+
+    .bloom-glow {
+      position: absolute;
+      inset: -8px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.10);
+      filter: blur(22px);
+      box-shadow: 0 0 42px rgba(255,255,255,0.48);
+      transition: box-shadow 0.16s ease, opacity 0.16s ease;
+    }
+
+    .petal {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 44px;
+      height: 118px;
+      margin-left: -22px;
+      margin-top: -118px;
+      transform-origin: bottom center;
+      border-radius: 80% 80% 55% 55%;
+      background: linear-gradient(160deg, #fff7ad 0%, #facc15 45%, #92400e 100%);
+      box-shadow:
+        inset 8px 0 18px rgba(255,255,255,0.32),
+        inset -8px -12px 18px rgba(0,0,0,0.16),
+        0 0 8px rgba(255,255,255,0.42);
+      filter: saturate(1.06) contrast(1.06);
+      transform-style: preserve-3d;
+      transition: transform 0.12s ease, box-shadow 0.12s ease, height 0.12s ease, width 0.12s ease;
+      animation: pulse 2.4s infinite ease-in-out;
+    }
+
+    .petal::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 10%;
+      width: 1.5px;
+      height: 72%;
+      transform: translateX(-50%);
+      background: linear-gradient(transparent, rgba(255,255,255,0.45), transparent);
+      border-radius: 999px;
+      opacity: 0.55;
+    }
+
+    @keyframes pulse {
+      0%,100% { opacity: 0.90; }
+      50% { opacity: 1; }
+    }
+
+    .center {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 70px;
+      height: 70px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 35% 35%, rgba(255,255,255,0.45), transparent 16%),
+        radial-gradient(circle, #4a2a12 0%, #1c1917 58%, #050505 100%);
+      box-shadow: 0 0 16px rgba(255,255,255,0.58);
+      transition: box-shadow 0.16s ease, width 0.16s ease, height 0.16s ease;
+      z-index: 80;
+    }
+
+    .center::before {
+      content: "";
+      position: absolute;
+      inset: 12%;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 20% 30%, rgba(255,255,255,0.55) 0 2px, transparent 3px),
+        radial-gradient(circle at 60% 20%, rgba(255,255,255,0.45) 0 2px, transparent 3px),
+        radial-gradient(circle at 55% 65%, rgba(255,255,255,0.35) 0 2px, transparent 3px),
+        radial-gradient(circle at 30% 70%, rgba(255,255,255,0.35) 0 2px, transparent 3px);
+      opacity: 0.75;
+    }
+
+    .petal-svg {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 310px;
+      height: 310px;
+      transform: translate(-50%, -50%);
+      overflow: visible;
+      filter: drop-shadow(0 0 8px rgba(255,255,255,0.28));
+    }
+
+    .petal-path {
+      transition: d 0.16s ease, opacity 0.16s ease, transform 0.16s ease;
+    }
+
+    .spark {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: white;
+      box-shadow: 0 0 10px white;
+      animation: spark 2.8s infinite ease-in-out;
+    }
+
+    @keyframes spark {
+      0%,100% { opacity: 0; transform: translate(0,0) scale(0.4); }
+      50% { opacity: 0.82; transform: translate(var(--x), var(--y)) scale(1.35); }
+    }
+
+    .star {
+      position: absolute;
+      border-radius: 50%;
+      background: white;
+      box-shadow: 0 0 10px white;
+      animation: twinkle 2.8s infinite ease-in-out;
+      pointer-events: none;
+    }
+
+    @keyframes twinkle {
+      0%,100% { opacity: .15; transform: scale(.7); }
+      50% { opacity: .8; transform: scale(1.45); }
+    }
+
+    .control-box {
+      margin-top: 18px;
+      padding: 16px;
+      border-radius: 18px;
+      border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(255,255,255,0.06);
+    }
+
+    .row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 14px;
+      margin-bottom: 12px;
+    }
+
+    input { width: 100%; accent-color: white; }
+
+    button.main {
+      width: 100%;
+      margin-top: 14px;
+      border: 0;
+      border-radius: 18px;
+      padding: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .white { background: white; color: black; }
+    .outline { background: transparent; color: white; border: 1px solid rgba(255,255,255,0.25) !important; }
+
+    .small {
+      font-size: 12px;
+      color: rgba(255,255,255,0.62);
+    }
+
+    .frozen {
+      outline: 1px solid rgba(255,255,255,0.35);
+      filter: drop-shadow(0 0 7px rgba(255,255,255,0.55));
+    }
+
+    @media (max-width: 900px) {
+      body { overflow: auto; }
+      .app { grid-template-columns: 1fr; }
+      .stage { min-height: 660px; }
+    }
+  </style>
+</head>
+
+<body>
+  <video id="cameraVideo" autoplay muted playsinline></video>
+  <div class="camera-overlay"></div>
+  <div id="handCursor"></div>
+
+  <div class="app">
+    <aside class="panel">
+      <div class="label">Virtual florist</div>
+      <h1>Choose a flower</h1>
+      <p>Click a flower, or point your right index finger at a flower card. Double-point the same card to pin it until freeze or bin.</p>
+
+      <div class="flower-grid">
+        <button class="flower-option active" data-flower="sunflower"><span class="emoji">🌻</span><strong>Sunflower</strong><div class="hover-meter"><span></span></div></button>
+        <button class="flower-option" data-flower="tulip"><span class="emoji">🌷</span><strong>Tulip</strong><div class="hover-meter"><span></span></div></button>
+        <button class="flower-option" data-flower="lily"><span class="emoji">✦</span><strong>Lily</strong><div class="hover-meter"><span></span></div></button>
+        <button class="flower-option" data-flower="rose"><span class="emoji">🌹</span><strong>Rose</strong><div class="hover-meter"><span></span></div></button>
+        <button class="flower-option" data-flower="orchid"><span class="emoji">✧</span><strong>Orchid</strong><div class="hover-meter"><span></span></div></button>
+        <button class="flower-option" data-flower="daisy"><span class="emoji">✺</span><strong>Daisy</strong><div class="hover-meter"><span></span></div></button>
+      </div>
+
+      <div class="control-box">
+        <p class="small">
+          Gesture guide:<br>
+          Slowly open/close left hand = smooth size<br>
+          Open right palm = full bloom even if tracking reads ~65%; close right hand = closed bloom<br>
+          Double-point same flower card = pin choice<br>
+          Point right index at flower card = preview/select flower<br>
+          Pinch right hand on stage = pick/place active flower; freeze is disabled while pinching<br>
+          Pinch over bin = remove active flower / unpin choice<br>
+          Hold clear thumbs-up for 4 seconds = freeze current and create next<br>
+          Blink both eyes twice = screenshot with flowers
+        </p>
+      </div>
+    </aside>
+
+    <main class="stage" id="stage">
+      <div class="hint">Hold clear thumbs-up for 4 seconds: thumb visible, four fingers closed</div>
+      <div class="status" id="status">Allow camera permission</div>
+      <div class="mode" id="mode">Active flowers: 1</div>
+      <div class="bin" id="bin">🗑️</div>
+
+      <div class="star" style="left:12%;top:18%;width:2px;height:2px"></div>
+      <div class="star" style="left:78%;top:22%;width:3px;height:3px;animation-delay:.7s"></div>
+      <div class="star" style="left:42%;top:80%;width:2px;height:2px;animation-delay:1.1s"></div>
+      <div class="star" style="left:88%;top:74%;width:2px;height:2px;animation-delay:1.5s"></div>
+    </main>
+
+    <aside class="panel">
+      <div class="label">Hand control</div>
+      <h2>Grow, bloom, place</h2>
+      <p>Only the newest active flower changes. Size range is gentler; bloom now fully opens with layered, more realistic petals.</p>
+
+      <div class="control-box">
+        <div class="row"><span>Active flower size</span><span id="growthText">42%</span></div>
+        <input id="growth" type="range" min="0" max="100" value="42" />
+      </div>
+
+      <div class="control-box">
+        <div class="row"><span>Active flower bloom</span><span id="glowText">82%</span></div>
+        <input id="glow" type="range" min="0" max="100" value="82" />
+      </div>
+
+      <button class="main white" id="startCameraBtn">Start camera</button>
+      <button class="main outline" id="freezeBtn">Freeze and create next</button>
+      <button class="main outline" id="newFlowerBtn">Create another flower</button>
+      <button class="main outline" id="swayBtn">Pause active movement</button>
+      <button class="main outline" id="resetBtn">Clear all and reset</button>
+    </aside>
+  </div>
+
+  <script>
+    const flowerTypes = {
+      sunflower: { petals: 30, colors: ["#fff7ad", "#facc15", "#92400e"], center: "#1c1917" },
+      tulip: { petals: 7, colors: ["#ffe4e6", "#fb7185", "#991b1b"], center: "#881337" },
+      lily: { petals: 8, colors: ["#ffffff", "#f0abfc", "#7c3aed"], center: "#fef08a" },
+      rose: { petals: 32, colors: ["#fecaca", "#ef4444", "#450a0a"], center: "#450a0a" },
+      orchid: { petals: 10, colors: ["#ede9fe", "#a855f7", "#86198f"], center: "#f5d0fe" },
+      daisy: { petals: 28, colors: ["#ffffff", "#e5e5e5", "#a3a3a3"], center: "#fde047" }
+    };
+
+    const flowerOrder = ["sunflower", "tulip", "lily", "rose", "orchid", "daisy"];
+
+    let selectedType = "sunflower";
+    let activeFlowerEl = null;
+    let flowerCount = 0;
+    let activeGrowth = 42;
+    let activeGlow = 82;
+    let dragging = false;
+    let offsetX = 0;
+    let offsetY = 0;
+    let cameraStarted = false;
+    let lastPinch = false;
+    let lastThumbsUpTime = 0;
+    let thumbsUpStartTime = 0;
+    let thumbsUpTriggered = false;
+    let lastFlowerGestureTime = 0;
+    let blinkArmed = true;
+    let lastScreenshotTime = 0;
+    let blinkCount = 0;
+    let lastBlinkTime = 0;
+    let hoveredFlowerButton = null;
+    let hoverStartTime = 0;
+    let lastHandSelectTime = 0;
+    let lastPointedFlower = null;
+    let lastPointedTime = 0;
+    let pinnedFlowerType = null;
+    let smoothLeftOpen = 42;
+    let smoothRightOpen = 82;
+    let lastHandFrameTime = Date.now();
+
+    const stage = document.getElementById("stage");
+    const growthInput = document.getElementById("growth");
+    const glowInput = document.getElementById("glow");
+    const growthText = document.getElementById("growthText");
+    const glowText = document.getElementById("glowText");
+    const statusEl = document.getElementById("status");
+    const modeEl = document.getElementById("mode");
+    const videoElement = document.getElementById("cameraVideo");
+    const binEl = document.getElementById("bin");
+    const handCursor = document.getElementById("handCursor");
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    function lerp(a, b, t) {
+      return a + (b - a) * t;
+    }
+
+    function dist(a, b) {
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    function createFlowerElement(type, leftPercent, topPercent) {
+      flowerCount += 1;
+
+      const flower = document.createElement("div");
+      flower.className = "flower sway";
+      flower.dataset.id = "flower" + flowerCount;
+      flower.dataset.type = type;
+      flower.dataset.growth = "42";
+      flower.dataset.glow = "82";
+      flower.dataset.frozen = "false";
+      flower.style.left = leftPercent + "%";
+      flower.style.top = topPercent + "%";
+      flower.style.zIndex = String(20 + flowerCount);
+
+      flower.innerHTML = `
+        <div class="stem"></div>
+        <div class="leaf left"></div>
+        <div class="leaf right"></div>
+        <div class="bloom">
+          <div class="bloom-glow"></div>
+          <div class="petals"></div>
+          <div class="center"></div>
+          <div class="sparks"></div>
+        </div>
+      `;
+
+      stage.appendChild(flower);
+      attachDrag(flower);
+      return flower;
+    }
+
+    function setActiveFlowerEl(flowerEl) {
+      activeFlowerEl = flowerEl;
+      activeGrowth = Number(activeFlowerEl.dataset.growth || 42);
+      activeGlow = Number(activeFlowerEl.dataset.glow || 75);
+      selectedType = activeFlowerEl.dataset.type || selectedType;
+      updateFlowerButtons();
+      drawFlower(activeFlowerEl);
+      updateControls();
+      updateMode();
+    }
+
+    function createNewEditableFlower() {
+      const offset = Math.min(flowerCount * 4, 20);
+      smoothLeftOpen = 42;
+      smoothRightOpen = 82;
+      const newFlower = createFlowerElement(pinnedFlowerType || selectedType, 50 + offset, 56);
+      setActiveFlowerEl(newFlower);
+    }
+
+    function freezeAndCreateNext() {
+      if (!activeFlowerEl) return;
+
+      activeFlowerEl.dataset.frozen = "true";
+      activeFlowerEl.classList.add("frozen");
+      pinnedFlowerType = null;
+      updateFlowerButtons();
+      activeFlowerEl.classList.remove("sway");
+      activeFlowerEl.style.zIndex = "10";
+
+      createNewEditableFlower();
+    }
+
+    function updateFlowerButtons() {
+      document.querySelectorAll(".flower-option").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.flower === selectedType);
+        btn.classList.toggle("pinned", btn.dataset.flower === pinnedFlowerType);
+      });
+    }
+
+    function updateMode() {
+      const total = document.querySelectorAll(".flower").length;
+      const frozen = document.querySelectorAll(".flower.frozen").length;
+      modeEl.textContent = `Active flowers: ${total} • Frozen: ${frozen}`;
+    }
+
+    function updateControls() {
+      growthText.textContent = Math.round(activeGrowth) + "%";
+      glowText.textContent = Math.round(activeGlow) + "%";
+      growthInput.value = Math.round(activeGrowth);
+      glowInput.value = Math.round(activeGlow);
+    }
+
+    function drawFlower(flowerEl) {
+      if (!flowerEl) return;
+
+      const type = flowerEl.dataset.type || selectedType;
+      const growth = Number(flowerEl.dataset.growth || activeGrowth);
+      const glow = Number(flowerEl.dataset.glow || activeGlow);
+      const f = flowerTypes[type];
+
+      const petals = flowerEl.querySelector(".petals");
+      const center = flowerEl.querySelector(".center");
+      const stem = flowerEl.querySelector(".stem");
+      const bloom = flowerEl.querySelector(".bloom");
+      const bloomGlow = flowerEl.querySelector(".bloom-glow");
+      const sparks = flowerEl.querySelector(".sparks");
+
+      petals.innerHTML = "";
+      sparks.innerHTML = "";
+
+      // Force visual full bloom earlier:
+      // 0 = closed bud, 65+ = fully open flower.
+      const rawBloom01 = clamp(glow / 65, 0, 1);
+      const bloom01 = rawBloom01 * rawBloom01 * (3 - 2 * rawBloom01);
+      const size01 = clamp(growth / 100, 0, 1);
+
+      const centerSize = 34 + bloom01 * 44;
+      const glowAmount = 4 + bloom01 * 18;
+
+      // SVG petals look more natural than flat CSS div petals.
+      // Closed bloom keeps petals near center. Full bloom spreads them outward.
+      const svgSize = 340;
+      const cx = 170;
+      const cy = 170;
+      const petalCount = f.petals;
+      const outerLen = 58 + bloom01 * 92;
+      const innerLen = 38 + bloom01 * 52;
+      const outerWidth = 13 + bloom01 * 26;
+      const innerWidth = 10 + bloom01 * 18;
+      const spread = 16 + bloom01 * 82;
+      const closedCup = 46 * (1 - bloom01);
+
+      let defs = `
+        <defs>
+          <radialGradient id="petalGrad-${flowerEl.dataset.id}" cx="35%" cy="20%" r="80%">
+            <stop offset="0%" stop-color="${f.colors[0]}"/>
+            <stop offset="48%" stop-color="${f.colors[1]}"/>
+            <stop offset="100%" stop-color="${f.colors[2]}"/>
+          </radialGradient>
+          <filter id="softGlow-${flowerEl.dataset.id}">
+            <feGaussianBlur stdDeviation="${1.2 + bloom01 * 1.4}" result="blur"/>
+            <feMerge>
+              <feMergeNode in="blur"/>
+              <feMergeNode in="SourceGraphic"/>
+            </feMerge>
+          </filter>
+        </defs>
+      `;
+
+      function petalPath(angleDeg, layer, length, width, radiusOffset) {
+        const angle = angleDeg * Math.PI / 180;
+        const layerPull = radiusOffset + spread * layer * 0.34 - closedCup * (1.1 - layer * 0.12);
+        const baseX = cx + Math.cos(angle) * layerPull;
+        const baseY = cy + Math.sin(angle) * layerPull;
+        const tipX = cx + Math.cos(angle) * (layerPull + length);
+        const tipY = cy + Math.sin(angle) * (layerPull + length);
+        const leftAngle = angle + Math.PI / 2;
+        const rightAngle = angle - Math.PI / 2;
+
+        const leftX = baseX + Math.cos(leftAngle) * width;
+        const leftY = baseY + Math.sin(leftAngle) * width;
+        const rightX = baseX + Math.cos(rightAngle) * width;
+        const rightY = baseY + Math.sin(rightAngle) * width;
+
+        const curve1X = cx + Math.cos(angle) * (layerPull + length * 0.42) + Math.cos(leftAngle) * width * (1.55 - bloom01 * 0.25);
+        const curve1Y = cy + Math.sin(angle) * (layerPull + length * 0.42) + Math.sin(leftAngle) * width * (1.55 - bloom01 * 0.25);
+        const curve2X = cx + Math.cos(angle) * (layerPull + length * 0.42) + Math.cos(rightAngle) * width * (1.55 - bloom01 * 0.25);
+        const curve2Y = cy + Math.sin(angle) * (layerPull + length * 0.42) + Math.sin(rightAngle) * width * (1.55 - bloom01 * 0.25);
+
+        return `M ${leftX} ${leftY}
+                C ${curve1X} ${curve1Y}, ${tipX - Math.cos(angle) * 8} ${tipY - Math.sin(angle) * 8}, ${tipX} ${tipY}
+                C ${tipX - Math.cos(angle) * 8} ${tipY - Math.sin(angle) * 8}, ${curve2X} ${curve2Y}, ${rightX} ${rightY}
+                C ${baseX} ${baseY}, ${baseX} ${baseY}, ${leftX} ${leftY}`;
+      }
+
+      let petalMarkup = "";
+
+      // Back broad layer
+      for (let i = 0; i < petalCount; i++) {
+        const angle = (360 / petalCount) * i;
+        petalMarkup += `
+          <path class="petal-path"
+            d="${petalPath(angle, 2.4, outerLen, outerWidth, 4)}"
+            fill="url(#petalGrad-${flowerEl.dataset.id})"
+            opacity="${0.78 + bloom01 * 0.18}"
+            filter="url(#softGlow-${flowerEl.dataset.id})"
+          />
+        `;
+      }
+
+      // Front shorter layer, offset for realistic overlap
+      for (let i = 0; i < petalCount; i += 2) {
+        const angle = (360 / petalCount) * i + (180 / petalCount);
+        petalMarkup += `
+          <path class="petal-path"
+            d="${petalPath(angle, 1.25, innerLen, innerWidth, 0)}"
+            fill="url(#petalGrad-${flowerEl.dataset.id})"
+            opacity="${0.90}"
+            filter="url(#softGlow-${flowerEl.dataset.id})"
+          />
+        `;
+      }
+
+      petals.innerHTML = `
+        <svg class="petal-svg" viewBox="0 0 ${svgSize} ${svgSize}" aria-hidden="true">
+          ${defs}
+          <g transform="rotate(${bloom01 * 6} ${cx} ${cy})">
+            ${petalMarkup}
+          </g>
+        </svg>
+      `;
+
+      for (let i = 0; i < 10; i++) {
+        const spark = document.createElement("div");
+        const radius = 44 + bloom01 * 72;
+        spark.className = "spark";
+        spark.style.setProperty("--x", Math.cos(i * 1.7) * radius + "px");
+        spark.style.setProperty("--y", Math.sin(i * 1.4) * radius + "px");
+        spark.style.animationDelay = (i * 0.1) + "s";
+        spark.style.opacity = bloom01 > 0.45 ? "0.65" : "0.18";
+        sparks.appendChild(spark);
+      }
+
+      center.style.background = `
+        radial-gradient(circle at 35% 35%, rgba(255,255,255,0.42), transparent 16%),
+        radial-gradient(circle, ${f.center} 0%, #171717 64%, #050505 100%)
+      `;
+      center.style.width = `${centerSize}px`;
+      center.style.height = `${centerSize}px`;
+      center.style.boxShadow = `0 0 ${5 + bloom01 * 12}px rgba(255,255,255,0.36)`;
+
+      const stemHeight = 115 + size01 * 145;
+      const bloomScale = 0.78 + size01 * 0.48;
+
+      stem.style.height = `${stemHeight}px`;
+      stem.style.width = `${15 + size01 * 7}px`;
+      bloom.style.top = `${260 - stemHeight}px`;
+      bloom.style.transform = `translateX(-50%) scale(${bloomScale})`;
+
+      bloomGlow.style.opacity = 0.06 + bloom01 * 0.28;
+      bloomGlow.style.boxShadow = `0 0 ${8 + bloom01 * 32}px rgba(255,255,255,0.30)`;
+
+      if (flowerEl === activeFlowerEl) updateControls();
+      updateMode();
+    }
+
+    function updateActiveFlower() {
+      if (!activeFlowerEl || activeFlowerEl.dataset.frozen === "true") return;
+      activeFlowerEl.dataset.type = selectedType;
+      activeFlowerEl.dataset.growth = String(activeGrowth);
+      activeFlowerEl.dataset.glow = String(activeGlow);
+      drawFlower(activeFlowerEl);
+    }
+
+    function clearHandHover() {
+      document.querySelectorAll(".flower-option").forEach(btn => {
+        btn.classList.remove("hand-hover");
+        const meter = btn.querySelector(".hover-meter span");
+        if (meter) meter.style.width = "0%";
+      });
+      hoveredFlowerButton = null;
+      hoverStartTime = 0;
+    }
+
+    function updateHandPointer(landmarks, pinching) {
+      // Use right index fingertip as a screen pointer.
+      const fingertip = landmarks[8];
+      const x = (1 - fingertip.x) * window.innerWidth;
+      const y = fingertip.y * window.innerHeight;
+
+      handCursor.style.display = "block";
+      handCursor.style.left = x + "px";
+      handCursor.style.top = y + "px";
+      handCursor.classList.toggle("pinching", pinching);
+
+      const binRect = binEl.getBoundingClientRect();
+      const overBin =
+        x >= binRect.left && x <= binRect.right &&
+        y >= binRect.top && y <= binRect.bottom;
+
+      binEl.classList.toggle("active", overBin);
+
+      if (overBin && pinching && Date.now() - lastHandSelectTime > 900) {
+        lastHandSelectTime = Date.now();
+        removeActiveFlowerOrPin();
+        return;
+      }
+
+      const element = document.elementFromPoint(x, y);
+      const option = element ? element.closest(".flower-option") : null;
+
+      document.querySelectorAll(".flower-option").forEach(btn => {
+        if (btn !== option) {
+          btn.classList.remove("hand-hover");
+          const meter = btn.querySelector(".hover-meter span");
+          if (meter) meter.style.width = "0%";
+        }
+      });
+
+      if (!option) {
+        hoveredFlowerButton = null;
+        hoverStartTime = 0;
+        return;
+      }
+
+      if (hoveredFlowerButton !== option) {
+        hoveredFlowerButton = option;
+        hoverStartTime = Date.now();
+
+        // Double-point: point to the same card twice within 1 second to pin it.
+        if (lastPointedFlower === option.dataset.flower && Date.now() - lastPointedTime < 1000) {
+          pinFlowerType(option.dataset.flower);
+          lastHandSelectTime = Date.now();
+        }
+
+        lastPointedFlower = option.dataset.flower;
+        lastPointedTime = Date.now();
+      }
+
+      option.classList.add("hand-hover");
+
+      const holdMs = Date.now() - hoverStartTime;
+      const progress = Math.min(100, holdMs / 900 * 100);
+      const meter = option.querySelector(".hover-meter span");
+      if (meter) meter.style.width = progress + "%";
+
+      // Single point/hold previews or selects only if not pinned.
+      if (!pinnedFlowerType && (pinching || holdMs >= 900) && Date.now() - lastHandSelectTime > 900) {
+        lastHandSelectTime = Date.now();
+        setSelectedType(option.dataset.flower, true);
+        statusEl.textContent = "Selected " + option.dataset.flower + " by hand pointer";
+        hoverStartTime = Date.now();
+      }
+
+      // Pin directly by pinch-hold on a card.
+      if (pinching && Date.now() - hoverStartTime > 450 && Date.now() - lastHandSelectTime > 900) {
+        lastHandSelectTime = Date.now();
+        pinFlowerType(option.dataset.flower);
+      }
+    }
+
+    function setSelectedType(name, force = false) {
+      if (pinnedFlowerType && !force) {
+        selectedType = pinnedFlowerType;
+      } else {
+        selectedType = name;
+      }
+
+      updateFlowerButtons();
+
+      if (activeFlowerEl && activeFlowerEl.dataset.frozen !== "true") {
+        activeFlowerEl.dataset.type = selectedType;
+        drawFlower(activeFlowerEl);
+      }
+    }
+
+    function pinFlowerType(name) {
+      pinnedFlowerType = name;
+      selectedType = name;
+      statusEl.textContent = "Pinned " + name + " until freeze or bin";
+      updateFlowerButtons();
+      if (activeFlowerEl && activeFlowerEl.dataset.frozen !== "true") {
+        activeFlowerEl.dataset.type = selectedType;
+        drawFlower(activeFlowerEl);
+      }
+    }
+
+    function clearPinnedFlower() {
+      pinnedFlowerType = null;
+      updateFlowerButtons();
+      statusEl.textContent = "Flower pin cleared";
+    }
+
+    function removeActiveFlowerOrPin() {
+      if (pinnedFlowerType) {
+        clearPinnedFlower();
+      }
+
+      if (activeFlowerEl) {
+        activeFlowerEl.remove();
+        activeFlowerEl = null;
+      }
+
+      const remaining = Array.from(document.querySelectorAll(".flower:not(.frozen)"));
+      const frozen = Array.from(document.querySelectorAll(".flower.frozen"));
+
+      if (remaining.length) {
+        setActiveFlowerEl(remaining[remaining.length - 1]);
+      } else {
+        createNewEditableFlower();
+      }
+
+      updateMode();
+      statusEl.textContent = "Removed active flower / cleared pin";
+    }
+
+    function attachDrag(flowerEl) {
+      flowerEl.addEventListener("pointerdown", e => {
+        if (flowerEl.dataset.frozen === "true") return;
+
+        setActiveFlowerEl(flowerEl);
+        dragging = true;
+
+        const rect = flowerEl.getBoundingClientRect();
+        offsetX = e.clientX - rect.left;
+        offsetY = e.clientY - rect.top;
+
+        flowerEl.setPointerCapture(e.pointerId);
+      });
+
+      flowerEl.addEventListener("pointermove", e => {
+        if (!dragging || flowerEl !== activeFlowerEl || flowerEl.dataset.frozen === "true") return;
+
+        const stageRect = stage.getBoundingClientRect();
+        flowerEl.style.left = `${e.clientX - stageRect.left - offsetX + flowerEl.offsetWidth / 2}px`;
+        flowerEl.style.top = `${e.clientY - stageRect.top - offsetY + flowerEl.offsetHeight / 2}px`;
+        flowerEl.style.transform = "translate(-50%, -50%)";
+      });
+
+      flowerEl.addEventListener("pointerup", () => dragging = false);
+      flowerEl.addEventListener("pointercancel", () => dragging = false);
+    }
+
+    function placeActiveFlowerAtNormalized(x, y) {
+      if (!activeFlowerEl || activeFlowerEl.dataset.frozen === "true") return;
+
+      const rect = stage.getBoundingClientRect();
+      const screenX = (1 - x) * rect.width;
+      const screenY = y * rect.height;
+
+      activeFlowerEl.style.left = `${screenX}px`;
+      activeFlowerEl.style.top = `${screenY}px`;
+      activeFlowerEl.style.transform = "translate(-50%, -50%)";
+    }
+
+    function handOpenPercent(landmarks) {
+      // More stable open/close measurement:
+      // Compare fingertip distance from wrist against each finger base, normalized by palm size.
+      const wrist = landmarks[0];
+      const palm = Math.max(dist(landmarks[0], landmarks[9]), 0.001);
+
+      const fingers = [
+        [4, 2],   // thumb tip, thumb base
+        [8, 5],   // index
+        [12, 9],  // middle
+        [16, 13], // ring
+        [20, 17]  // pinky
+      ];
+
+      let total = 0;
+
+      fingers.forEach(([tip, base]) => {
+        const tipDistance = dist(wrist, landmarks[tip]);
+        const baseDistance = Math.max(dist(wrist, landmarks[base]), 0.001);
+        total += (tipDistance - baseDistance) / palm;
+      });
+
+      const openness = total / fingers.length;
+
+      // Lower threshold = closed fist. Higher threshold = open palm.
+      return clamp((openness - 0.38) / (0.95 - 0.38) * 100, 0, 100);
+    }
+
+    function smoothValue(current, target, speed) {
+      return current + (target - current) * speed;
+    }
+
+    function bloomOpenPercent(landmarks) {
+      // Calibrated for right-hand bloom.
+      // Fully open palm should reach 100 much more easily.
+      const palm = Math.max(dist(landmarks[0], landmarks[9]), 0.001);
+
+      const fingerPairs = [
+        [8, 6],   // index
+        [12, 10], // middle
+        [16, 14], // ring
+        [20, 18]  // pinky
+      ];
+
+      let openCount = 0;
+      fingerPairs.forEach(([tip, pip]) => {
+        if (landmarks[tip].y < landmarks[pip].y - palm * 0.03) openCount++;
+      });
+
+      // Thumb extended sideways/up counts too.
+      const thumbExtended = dist(landmarks[4], landmarks[2]) / palm > 0.62;
+      if (thumbExtended) openCount++;
+
+      const countScore = openCount / 5 * 100;
+
+      // Also use general hand openness, but boost it.
+      const distanceScore = clamp((handOpenPercent(landmarks) - 35) * 1.85, 0, 100);
+
+      // Favor whichever signal says "open palm".
+      return clamp(Math.max(countScore, distanceScore), 0, 100);
+    }
+
+    function isFingerOpen(landmarks, tip, pip) {
+      return landmarks[tip].y < landmarks[pip].y;
+    }
+
+    function countOpenFingers(landmarks) {
+      let count = 0;
+      if (isFingerOpen(landmarks, 8, 6)) count++;
+      if (isFingerOpen(landmarks, 12, 10)) count++;
+      if (isFingerOpen(landmarks, 16, 14)) count++;
+      if (isFingerOpen(landmarks, 20, 18)) count++;
+
+      const thumbAway = Math.abs(landmarks[4].x - landmarks[9].x) > Math.abs(landmarks[3].x - landmarks[9].x);
+      if (thumbAway) count++;
+
+      return count;
+    }
+
+    function isPinching(landmarks) {
+      const palm = Math.max(dist(landmarks[0], landmarks[9]), 0.001);
+      return dist(landmarks[4], landmarks[8]) / palm < 0.42;
+    }
+
+    function isThumbsUp(landmarks) {
+      // Strict freeze gesture:
+      // thumb clearly extended upward, and all 4 fingers clearly closed.
+      // IMPORTANT: reject pinch/pick and pointing gestures so picking a flower
+      // does not accidentally trigger freeze.
+      const palm = Math.max(dist(landmarks[0], landmarks[9]), 0.001);
+
+      const thumbTip = landmarks[4];
+      const thumbIp = landmarks[3];
+      const thumbMcp = landmarks[2];
+      const wrist = landmarks[0];
+
+      const pinchDistance = dist(landmarks[4], landmarks[8]) / palm;
+      const indexPointing = landmarks[8].y < landmarks[6].y - palm * 0.08;
+      const indexFarFromPalm = dist(landmarks[8], landmarks[5]) / palm > 0.82;
+
+      // If user is pinching/picking or pointing, never treat as thumbs-up.
+      if (pinchDistance < 0.58 || indexPointing || indexFarFromPalm) {
+        return false;
+      }
+
+      const thumbVisibleUp =
+        thumbTip.y < thumbIp.y - palm * 0.12 &&
+        thumbTip.y < thumbMcp.y - palm * 0.20 &&
+        thumbTip.y < wrist.y - palm * 0.16;
+
+      function stronglyClosed(tip, pip, mcp) {
+        const tipNearPalm = dist(landmarks[tip], landmarks[mcp]) / palm < 0.62;
+        const tipBelowPip = landmarks[tip].y > landmarks[pip].y + palm * 0.02;
+        return tipNearPalm || tipBelowPip;
+      }
+
+      const indexClosed = stronglyClosed(8, 6, 5);
+      const middleClosed = stronglyClosed(12, 10, 9);
+      const ringClosed = stronglyClosed(16, 14, 13);
+      const pinkyClosed = stronglyClosed(20, 18, 17);
+
+      return thumbVisibleUp && indexClosed && middleClosed && ringClosed && pinkyClosed;
+    }
+
+    function eyeAspectRatio(landmarks, topIndex, bottomIndex, leftIndex, rightIndex) {
+      const vertical = dist(landmarks[topIndex], landmarks[bottomIndex]);
+      const horizontal = Math.max(dist(landmarks[leftIndex], landmarks[rightIndex]), 0.001);
+      return vertical / horizontal;
+    }
+
+    async function takeScreenshot() {
+      statusEl.textContent = "Capturing running screen...";
+
+      const canvas = document.createElement("canvas");
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+
+      const ctx = canvas.getContext("2d");
+
+      // 1. Draw the live camera background exactly like the screen.
+      try {
+        ctx.save();
+        ctx.translate(canvas.width, 0);
+        ctx.scale(-1, 1);
+        ctx.filter = "grayscale(1) contrast(1.25) brightness(0.52)";
+        ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+        ctx.restore();
+      } catch (error) {
+        ctx.fillStyle = "#050505";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        console.warn("Camera frame could not be drawn:", error);
+      }
+
+      // 2. Add the dark overlay that exists on the live screen.
+      const gradient = ctx.createRadialGradient(
+        canvas.width / 2,
+        canvas.height / 2,
+        0,
+        canvas.width / 2,
+        canvas.height / 2,
+        Math.max(canvas.width, canvas.height) * 0.45
+      );
+      gradient.addColorStop(0, "rgba(255,255,255,0.08)");
+      gradient.addColorStop(1, "rgba(0,0,0,0.35)");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 3. Capture the actual running flower scene/UI and draw it on top.
+      // This keeps flowers on top of the camera feed in the final screenshot.
+      try {
+        const uiCanvas = await html2canvas(document.querySelector(".app"), {
+          backgroundColor: null,
+          scale: 1,
+          useCORS: true,
+          allowTaint: true,
+          logging: false
+        });
+
+        ctx.drawImage(uiCanvas, 0, 0, canvas.width, canvas.height);
+      } catch (error) {
+        console.warn("UI capture failed:", error);
+      }
+
+      // 4. Download the final composited screenshot.
+      const link = document.createElement("a");
+      link.download = "virtual-flower-running-screen.png";
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+
+      statusEl.textContent = "Screenshot saved with flowers on running screen";
+    }
+
+    document.querySelectorAll(".flower-option").forEach(btn => {
+      btn.addEventListener("click", () => setSelectedType(btn.dataset.flower, true));
+      btn.addEventListener("dblclick", () => pinFlowerType(btn.dataset.flower));
+    });
+
+    growthInput.addEventListener("input", e => {
+      activeGrowth = Number(e.target.value);
+      updateActiveFlower();
+    });
+
+    glowInput.addEventListener("input", e => {
+      activeGlow = Number(e.target.value);
+      updateActiveFlower();
+    });
+
+    document.getElementById("swayBtn").addEventListener("click", e => {
+      if (!activeFlowerEl) return;
+      activeFlowerEl.classList.toggle("sway");
+      e.target.textContent = activeFlowerEl.classList.contains("sway") ? "Pause active movement" : "Start active movement";
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      document.querySelectorAll(".flower").forEach(el => el.remove());
+      flowerCount = 0;
+      activeGrowth = 42;
+      activeGlow = 82;
+      smoothLeftOpen = 42;
+      smoothRightOpen = 82;
+      selectedType = "sunflower";
+      pinnedFlowerType = null;
+      updateFlowerButtons();
+      createNewEditableFlower();
+    });
+
+    document.getElementById("freezeBtn").addEventListener("click", freezeAndCreateNext);
+    document.getElementById("newFlowerBtn").addEventListener("click", createNewEditableFlower);
+
+    binEl.addEventListener("click", removeActiveFlowerOrPin);
+
+    async function startCameraAndModels() {
+      if (cameraStarted) return;
+      cameraStarted = true;
+
+      if (!window.Hands || !window.FaceMesh || !window.Camera) {
+        statusEl.textContent = "MediaPipe failed to load";
+        return;
+      }
+
+      statusEl.textContent = "Starting camera...";
+
+      const hands = new Hands({
+        locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${file}`
+      });
+
+      const faceMesh = new FaceMesh({
+        locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/${file}`
+      });
+
+      hands.setOptions({
+        maxNumHands: 2,
+        modelComplexity: 1,
+        minDetectionConfidence: 0.65,
+        minTrackingConfidence: 0.65
+      });
+
+      faceMesh.setOptions({
+        maxNumFaces: 1,
+        refineLandmarks: true,
+        minDetectionConfidence: 0.65,
+        minTrackingConfidence: 0.65
+      });
+
+      hands.onResults(results => {
+        let foundLeft = false;
+        let foundRight = false;
+        let gestureText = "";
+
+        if (results.multiHandLandmarks && results.multiHandLandmarks.length) {
+          let anyThumbsUpThisFrame = false;
+
+          for (let i = 0; i < results.multiHandLandmarks.length; i++) {
+            const landmarks = results.multiHandLandmarks[i];
+            const handedness = results.multiHandedness && results.multiHandedness[i]
+              ? results.multiHandedness[i].label
+              : "";
+
+            const openValue = handOpenPercent(landmarks);
+            const pinching = isPinching(landmarks);
+
+            if (isThumbsUp(landmarks)) {
+              anyThumbsUpThisFrame = true;
+            }
+
+            if (handedness === "Left") {
+              foundLeft = true;
+              if (activeFlowerEl && activeFlowerEl.dataset.frozen !== "true") {
+                smoothLeftOpen = smoothValue(smoothLeftOpen, openValue, 0.16);
+                const mappedGrowth = clamp(smoothLeftOpen, 0, 100);
+                if (Math.abs(mappedGrowth - activeGrowth) > 0.8) {
+                  activeGrowth = mappedGrowth;
+                  updateActiveFlower();
+                }
+              }
+            }
+
+            if (handedness === "Right") {
+              foundRight = true;
+
+              updateHandPointer(landmarks, pinching);
+
+              if (activeFlowerEl && activeFlowerEl.dataset.frozen !== "true") {
+                const bloomValue = bloomOpenPercent(landmarks);
+                const calibratedBloom = clamp(bloomValue * 1.55, 0, 100);
+                smoothRightOpen = smoothValue(smoothRightOpen, calibratedBloom, 0.26);
+                const mappedBloom = clamp(smoothRightOpen, 0, 100);
+
+                if (Math.abs(mappedBloom - activeGlow) > 0.15) {
+                  activeGlow = smoothValue(activeGlow, mappedBloom, 0.30);
+                  updateActiveFlower();
+                }
+
+                gestureText = ` • bloom: ${Math.round(mappedBloom)}%`;
+              }
+
+              if (pinching) {
+                thumbsUpStartTime = 0;
+                thumbsUpTriggered = false;
+                placeActiveFlowerAtNormalized(landmarks[8].x, landmarks[8].y);
+                gestureText = " • picking/placing";
+              }
+
+              lastPinch = pinching;
+
+              const count = countOpenFingers(landmarks);
+              if (!pinching && count >= 1 && count <= 6 && Date.now() - lastFlowerGestureTime > 1400) {
+                lastFlowerGestureTime = Date.now();
+                setSelectedType(flowerOrder[count - 1], false);
+                gestureText = ` • selected ${flowerOrder[count - 1]}`;
+              }
+            }
+          }
+
+          if (anyThumbsUpThisFrame) {
+            if (!thumbsUpStartTime) {
+              thumbsUpStartTime = Date.now();
+              thumbsUpTriggered = false;
+            }
+
+            const holdMs = Date.now() - thumbsUpStartTime;
+            const holdSeconds = Math.min(4, Math.ceil(holdMs / 1000));
+            gestureText = ` • strict thumb hold: ${holdSeconds}/4s`;
+
+            if (holdMs >= 4000 && !thumbsUpTriggered && Date.now() - lastThumbsUpTime > 1200) {
+              thumbsUpTriggered = true;
+              lastThumbsUpTime = Date.now();
+              freezeAndCreateNext();
+              gestureText = " • froze flower and created next";
+            }
+          } else {
+            thumbsUpStartTime = 0;
+            thumbsUpTriggered = false;
+          }
+
+          const leftText = foundLeft ? "Left: active" : "Left: not seen";
+          const rightText = foundRight ? "Right: active" : "Right: not seen";
+          statusEl.textContent = `${leftText} • ${rightText}${gestureText}`;
+        } else {
+          thumbsUpStartTime = 0;
+          thumbsUpTriggered = false;
+          handCursor.style.display = "none";
+          clearHandHover();
+          binEl.classList.remove("active");
+          statusEl.textContent = "Show your hands to camera";
+        }
+      });
+
+      faceMesh.onResults(results => {
+        if (!results.multiFaceLandmarks || !results.multiFaceLandmarks.length) return;
+
+        const lm = results.multiFaceLandmarks[0];
+        const leftEAR = eyeAspectRatio(lm, 159, 145, 33, 133);
+        const rightEAR = eyeAspectRatio(lm, 386, 374, 362, 263);
+        const bothClosed = leftEAR < 0.18 && rightEAR < 0.18;
+
+        if (bothClosed && blinkArmed) {
+          blinkArmed = false;
+
+          const now = Date.now();
+
+          if (now - lastBlinkTime > 2500) {
+            blinkCount = 0;
+          }
+
+          blinkCount += 1;
+          lastBlinkTime = now;
+          statusEl.textContent = `Blink ${blinkCount}/2 detected`;
+
+          if (blinkCount >= 2 && now - lastScreenshotTime > 1600) {
+            lastScreenshotTime = now;
+            blinkCount = 0;
+            takeScreenshot();
+          }
+        }
+
+        if (!bothClosed && leftEAR > 0.21 && rightEAR > 0.21) {
+          blinkArmed = true;
+        }
+      });
+
+      try {
+        const camera = new Camera(videoElement, {
+          onFrame: async () => {
+            await hands.send({ image: videoElement });
+            await faceMesh.send({ image: videoElement });
+          },
+          width: 1280,
+          height: 720
+        });
+
+        await camera.start();
+        statusEl.textContent = "Camera active";
+      } catch (error) {
+        statusEl.textContent = "Camera blocked or unavailable";
+        console.error(error);
+      }
+    }
+
+    document.getElementById("startCameraBtn").addEventListener("click", startCameraAndModels);
+
+    document.addEventListener("keydown", event => {
+      if (event.key.toLowerCase() === "f") {
+        freezeAndCreateNext();
+        statusEl.textContent = "Keyboard freeze: created next flower";
+      }
+
+      if (event.key.toLowerCase() === "b") {
+        activeGlow = 100;
+        smoothRightOpen = 100;
+        updateActiveFlower();
+        statusEl.textContent = "Bloom set to 100%";
+      }
+    });
+
+    createNewEditableFlower();
+  </script>
+</body>
+</html>
